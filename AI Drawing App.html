@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>✦ AIR DRAW</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;500;700&family=Share+Tech+Mono&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --neon: #00f5ff;
+    --neon2: #ff00c8;
+    --bg: #050810;
+    --panel: rgba(10,14,30,0.85);
+    --border: rgba(0,245,255,0.18);
+    --text: #c8e8ff;
+    --accent: #00f5ff;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Ambient grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,245,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,245,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  #app {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ── Canvas stack ── */
+  #canvas-wrap {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  #webcam {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    opacity: 0.18;
+    filter: blur(0.5px);
+  }
+
+  #drawCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #overlayCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  /* ── Title bar ── */
+  #titlebar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: linear-gradient(to bottom, rgba(5,8,16,0.95), transparent);
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  #titlebar h1 {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 1.1rem;
+    letter-spacing: 0.25em;
+    color: var(--neon);
+    text-shadow: 0 0 12px var(--neon), 0 0 30px rgba(0,245,255,0.4);
+  }
+
+  #statusDot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #ff4444;
+    box-shadow: 0 0 8px #ff4444;
+    animation: pulse 1.5s ease-in-out infinite;
+    pointer-events: none;
+  }
+  #statusDot.active { background: #00ff88; box-shadow: 0 0 8px #00ff88; }
+  #statusDot.drawing { background: var(--neon); box-shadow: 0 0 12px var(--neon); }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; } 50% { opacity: 0.4; }
+  }
+
+  #statusText {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.72rem;
+    color: rgba(200,232,255,0.5);
+    letter-spacing: 0.1em;
+  }
+
+  /* ── Controls panel ── */
+  #controls {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 60px;
+    padding: 12px 28px;
+    backdrop-filter: blur(20px);
+    z-index: 10;
+    box-shadow: 0 0 40px rgba(0,245,255,0.08), inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .ctrl-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    color: rgba(200,232,255,0.4);
+    text-transform: uppercase;
+  }
+
+  /* Color swatches */
+  #colorPicker {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+  }
+
+  .swatch {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+    position: relative;
+  }
+  .swatch:hover { transform: scale(1.2); }
+  .swatch.selected {
+    border-color: rgba(255,255,255,0.8);
+    transform: scale(1.25);
+    box-shadow: 0 0 10px currentColor;
+  }
+
+  /* Custom color input */
+  #customColor {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(200,232,255,0.3);
+    cursor: pointer;
+    padding: 0;
+    background: none;
+    overflow: hidden;
+    transition: transform 0.15s;
+  }
+  #customColor:hover { transform: scale(1.2); }
+
+  /* Divider */
+  .divider {
+    width: 1px;
+    height: 28px;
+    background: var(--border);
+  }
+
+  /* Thickness slider */
+  #thickness {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 90px; height: 4px;
+    background: linear-gradient(to right, var(--neon) 0%, var(--neon) var(--val, 50%), rgba(0,245,255,0.15) var(--val, 50%));
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+  #thickness::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 6px var(--neon), 0 0 14px var(--neon);
+    cursor: pointer;
+    transition: box-shadow 0.15s;
+  }
+  #thickness::-webkit-slider-thumb:hover {
+    box-shadow: 0 0 10px var(--neon), 0 0 24px var(--neon);
+  }
+
+  #thickVal {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--neon);
+    min-width: 24px;
+    text-align: center;
+  }
+
+  /* Buttons */
+  .btn {
+    font-family: 'Rajdhani', sans-serif;
+    font-weight: 700;
+    font-size: 0.7rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 6px 14px;
+    border-radius: 30px;
+    border: 1px solid var(--border);
+    background: rgba(0,245,255,0.06);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn:hover {
+    background: rgba(0,245,255,0.15);
+    border-color: rgba(0,245,255,0.5);
+    color: #fff;
+    box-shadow: 0 0 16px rgba(0,245,255,0.2);
+  }
+  .btn.danger:hover {
+    background: rgba(255,50,80,0.15);
+    border-color: rgba(255,50,80,0.5);
+    box-shadow: 0 0 16px rgba(255,50,80,0.2);
+  }
+
+  /* ── Gesture HUD ── */
+  #gestureHUD {
+    position: fixed;
+    top: 60px;
+    right: 24px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    z-index: 10;
+    backdrop-filter: blur(20px);
+    min-width: 160px;
+    font-size: 0.78rem;
+  }
+
+  #gestureHUD h3 {
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    color: rgba(200,232,255,0.35);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .gline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    opacity: 0.45;
+    transition: opacity 0.2s;
+  }
+  .gline.on { opacity: 1; }
+
+  .gicon {
+    font-size: 1rem;
+    width: 20px;
+    text-align: center;
+  }
+
+  .gdesc {
+    font-size: 0.72rem;
+    color: var(--text);
+  }
+
+  /* ── Splash ── */
+  #splash {
+    position: fixed;
+    inset: 0;
+    background: rgba(5,8,16,0.96);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    gap: 24px;
+    backdrop-filter: blur(4px);
+  }
+
+  #splash h2 {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 2.5rem;
+    color: var(--neon);
+    text-shadow: 0 0 20px var(--neon), 0 0 60px rgba(0,245,255,0.4);
+    letter-spacing: 0.2em;
+    animation: flickerIn 0.6s ease forwards;
+  }
+
+  @keyframes flickerIn {
+    0% { opacity: 0; } 60% { opacity: 0.7; } 80% { opacity: 0.4; } 100% { opacity: 1; }
+  }
+
+  #splash p {
+    font-size: 0.9rem;
+    color: rgba(200,232,255,0.5);
+    letter-spacing: 0.08em;
+    text-align: center;
+    max-width: 380px;
+    line-height: 1.7;
+  }
+
+  #startBtn {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.85rem;
+    letter-spacing: 0.25em;
+    padding: 14px 40px;
+    border-radius: 40px;
+    border: 1px solid var(--neon);
+    background: rgba(0,245,255,0.08);
+    color: var(--neon);
+    cursor: pointer;
+    transition: all 0.25s;
+    text-transform: uppercase;
+    box-shadow: 0 0 20px rgba(0,245,255,0.15);
+  }
+  #startBtn:hover {
+    background: rgba(0,245,255,0.18);
+    box-shadow: 0 0 40px rgba(0,245,255,0.3);
+    transform: scale(1.04);
+  }
+
+  /* Gesture flash indicator */
+  #gestureFlash {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 1.4rem;
+    color: var(--neon);
+    text-shadow: 0 0 20px var(--neon);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 20;
+    transition: opacity 0.3s;
+    letter-spacing: 0.2em;
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="canvas-wrap">
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="drawCanvas"></canvas>
+    <canvas id="overlayCanvas"></canvas>
+  </div>
+</div>
+
+<!-- Title bar -->
+<div id="titlebar">
+  <span id="statusDot"></span>
+  <h1>✦ AIR DRAW</h1>
+  <span id="statusText">INITIALIZING…</span>
+</div>
+
+<!-- Gesture HUD -->
+<div id="gestureHUD">
+  <h3>Gestures</h3>
+  <div class="gline" id="g-draw"><span class="gicon">☝️</span><span class="gdesc">Index finger — draw</span></div>
+  <div class="gline" id="g-pause"><span class="gicon">🖐️</span><span class="gdesc">Open palm — pause</span></div>
+  <div class="gline" id="g-fist"><span class="gicon">✊</span><span class="gdesc">Closed fist — clear</span></div>
+</div>
+
+<!-- Controls -->
+<div id="controls">
+  <div class="ctrl-group">
+    <span class="ctrl-label">Color</span>
+    <div id="colorPicker"></div>
+    <input type="color" id="customColor" value="#ff00c8" title="Custom color">
+  </div>
+  <div class="divider"></div>
+  <div class="ctrl-group">
+    <span class="ctrl-label">Size</span>
+    <input type="range" id="thickness" min="2" max="40" value="8">
+    <span id="thickVal">8</span>
+  </div>
+  <div class="divider"></div>
+  <button class="btn danger" id="clearBtn">✕ Clear</button>
+  <button class="btn" id="saveBtn">⬇ Save</button>
+</div>
+
+<!-- Gesture flash -->
+<div id="gestureFlash" id="gestureFlash"></div>
+
+<!-- Splash -->
+<div id="splash">
+  <h2>AIR DRAW</h2>
+  <p>Draw in the air with your index finger.<br>Open your palm to pause. Close your fist to clear.<br>Allow webcam access to begin.</p>
+  <button id="startBtn">LAUNCH →</button>
+</div>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" crossorigin="anonymous"></script>
+
+<script>
+// ── State ──
+const COLORS = ['#00f5ff','#ff00c8','#aaff00','#ff6600','#ffffff','#7b2fff','#ffdd00'];
+let currentColor = '#00f5ff';
+let brushSize = 8;
+let isDrawing = false;
+let lastPoint = null;
+let strokes = []; // [{points, color, size}]
+let currentStroke = null;
+let handDetected = false;
+let gestureState = 'none'; // 'draw' | 'palm' | 'fist' | 'none'
+let lastGesture = '';
+
+// ── Elements ──
+const video      = document.getElementById('webcam');
+const drawCanvas = document.getElementById('drawCanvas');
+const overlayCanvas = document.getElementById('overlayCanvas');
+const dCtx       = drawCanvas.getContext('2d');
+const oCtx       = overlayCanvas.getContext('2d');
+const statusDot  = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const gestureFlash = document.getElementById('gestureFlash');
+const thickSlider  = document.getElementById('thickness');
+const thickVal     = document.getElementById('thickVal');
+const customColorInput = document.getElementById('customColor');
+
+// ── Resize ──
+function resize() {
+  drawCanvas.width = overlayCanvas.width = window.innerWidth;
+  drawCanvas.height = overlayCanvas.height = window.innerHeight;
+  redrawAll();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Color picker ──
+const picker = document.getElementById('colorPicker');
+COLORS.forEach(c => {
+  const s = document.createElement('div');
+  s.className = 'swatch' + (c === currentColor ? ' selected' : '');
+  s.style.background = c;
+  s.style.boxShadow = `0 0 8px ${c}55`;
+  s.dataset.color = c;
+  s.addEventListener('click', () => selectColor(c, s));
+  picker.appendChild(s);
+});
+
+function selectColor(c, el) {
+  currentColor = c;
+  document.querySelectorAll('.swatch').forEach(s => s.classList.remove('selected'));
+  if (el) el.classList.add('selected');
+  // Update slider glow
+  document.documentElement.style.setProperty('--neon', c);
+}
+
+customColorInput.addEventListener('input', e => {
+  selectColor(e.target.value, null);
+});
+
+// ── Thickness ──
+thickSlider.addEventListener('input', () => {
+  brushSize = +thickSlider.value;
+  thickVal.textContent = brushSize;
+  const pct = ((brushSize - 2) / 38 * 100).toFixed(1) + '%';
+  thickSlider.style.setProperty('--val', pct);
+});
+
+// ── Clear ──
+function clearCanvas() {
+  strokes = [];
+  currentStroke = null;
+  dCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+  flashGesture('✕ CLEARED');
+}
+document.getElementById('clearBtn').addEventListener('click', clearCanvas);
+
+// ── Save ──
+document.getElementById('saveBtn').addEventListener('click', () => {
+  const tmp = document.createElement('canvas');
+  tmp.width = drawCanvas.width;
+  tmp.height = drawCanvas.height;
+  const ctx = tmp.getContext('2d');
+  ctx.fillStyle = '#050810';
+  ctx.fillRect(0, 0, tmp.width, tmp.height);
+  ctx.drawImage(drawCanvas, 0, 0);
+  const a = document.createElement('a');
+  a.download = 'airdraw_' + Date.now() + '.png';
+  a.href = tmp.toDataURL();
+  a.click();
+});
+
+// ── Redraw all strokes ──
+function redrawAll() {
+  dCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+  strokes.forEach(stroke => drawStroke(stroke, false));
+}
+
+function drawStroke(stroke, live) {
+  if (stroke.points.length < 2) return;
+  dCtx.save();
+  dCtx.lineCap = 'round';
+  dCtx.lineJoin = 'round';
+
+  // Outer glow pass
+  for (let g = 3; g >= 1; g--) {
+    dCtx.beginPath();
+    dCtx.lineWidth = stroke.size * (g * 1.8);
+    dCtx.strokeStyle = stroke.color + (g === 3 ? '12' : g === 2 ? '25' : '45');
+    dCtx.shadowBlur = 0;
+    moveTo(stroke.points[0]);
+    stroke.points.slice(1).forEach(p => lineTo(p));
+    dCtx.stroke();
+  }
+
+  // Core line
+  dCtx.beginPath();
+  dCtx.lineWidth = stroke.size;
+  dCtx.strokeStyle = stroke.color;
+  dCtx.shadowColor = stroke.color;
+  dCtx.shadowBlur = stroke.size * 2;
+  moveTo(stroke.points[0]);
+  stroke.points.slice(1).forEach(p => lineTo(p));
+  dCtx.stroke();
+
+  // White hot core
+  dCtx.beginPath();
+  dCtx.lineWidth = Math.max(1, stroke.size * 0.35);
+  dCtx.strokeStyle = 'rgba(255,255,255,0.75)';
+  dCtx.shadowBlur = 0;
+  moveTo(stroke.points[0]);
+  stroke.points.slice(1).forEach(p => lineTo(p));
+  dCtx.stroke();
+
+  dCtx.restore();
+
+  function moveTo(p) { dCtx.moveTo(p[0] * drawCanvas.width, p[1] * drawCanvas.height); }
+  function lineTo(p)  { dCtx.lineTo(p[0] * drawCanvas.width, p[1] * drawCanvas.height); }
+}
+
+// ── Overlay: cursor dot ──
+function drawCursor(x, y, color, state) {
+  oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+  if (!handDetected) return;
+
+  const cx = x * overlayCanvas.width;
+  const cy = y * overlayCanvas.height;
+  const r = brushSize * 0.5 + 4;
+
+  oCtx.save();
+  // Outer ring
+  oCtx.beginPath();
+  oCtx.arc(cx, cy, r + 6, 0, Math.PI * 2);
+  oCtx.strokeStyle = color + '55';
+  oCtx.lineWidth = 1;
+  oCtx.stroke();
+
+  // Inner dot
+  oCtx.beginPath();
+  oCtx.arc(cx, cy, r, 0, Math.PI * 2);
+  if (state === 'draw') {
+    oCtx.fillStyle = color + 'cc';
+    oCtx.shadowColor = color;
+    oCtx.shadowBlur = 20;
+  } else {
+    oCtx.fillStyle = 'rgba(255,255,255,0.2)';
+  }
+  oCtx.fill();
+
+  // Crosshair
+  oCtx.strokeStyle = state === 'draw' ? color : 'rgba(255,255,255,0.3)';
+  oCtx.lineWidth = 1;
+  oCtx.shadowBlur = 0;
+  oCtx.beginPath();
+  oCtx.moveTo(cx - r - 8, cy); oCtx.lineTo(cx - r - 2, cy);
+  oCtx.moveTo(cx + r + 2, cy); oCtx.lineTo(cx + r + 8, cy);
+  oCtx.moveTo(cx, cy - r - 8); oCtx.lineTo(cx, cy - r - 2);
+  oCtx.moveTo(cx, cy + r + 2); oCtx.lineTo(cx, cy + r + 8);
+  oCtx.stroke();
+
+  oCtx.restore();
+}
+
+// ── Gesture flash ──
+let flashTimer = null;
+function flashGesture(msg) {
+  gestureFlash.textContent = msg;
+  gestureFlash.style.opacity = '1';
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { gestureFlash.style.opacity = '0'; }, 900);
+}
+
+// ── Gesture detection ──
+function detectGesture(landmarks) {
+  // Key landmarks: wrist=0, index_tip=8, index_mcp=5, middle_tip=12, ring_tip=16, pinky_tip=20
+  // Also thumb_tip=4
+  const tip   = i => landmarks[i];
+  const pip   = i => landmarks[i - 2];
+
+  // Finger up/down helpers (y-axis, mirrored)
+  const fingerUp = (tipIdx) => tip(tipIdx).y < pip(tipIdx).y;
+
+  const indexUp  = fingerUp(8);
+  const middleUp = fingerUp(12);
+  const ringUp   = fingerUp(16);
+  const pinkyUp  = fingerUp(20);
+
+  // Thumb: compare x to its lower knuckle
+  const thumbUp = tip(4).x > landmarks[3].x;
+
+  const upCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
+
+  if (!indexUp && !middleUp && !ringUp && !pinkyUp) return 'fist';
+  if (upCount >= 3) return 'palm';
+  if (indexUp && !middleUp && !ringUp && !pinkyUp) return 'draw';
+  return 'palm';
+}
+
+// ── MediaPipe ──
+let fistFrames = 0; // debounce fist gesture to avoid accidental clears
+
+function onResults(results) {
+  if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+    handDetected = false;
+    isDrawing = false;
+    currentStroke = null;
+    lastPoint = null;
+    oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    statusDot.className = 'active';
+    statusText.textContent = 'NO HAND DETECTED';
+    updateGestureHUD('none');
+    return;
+  }
+
+  handDetected = true;
+  const landmarks = results.multiHandLandmarks[0];
+  const gesture   = detectGesture(landmarks);
+  const indexTip  = landmarks[8];
+
+  // Flip x because webcam is mirrored
+  const x = 1 - indexTip.x;
+  const y = indexTip.y;
+
+  updateGestureHUD(gesture);
+
+  if (gesture !== gestureState) {
+    if (gesture === 'fist') {
+      fistFrames++;
+    } else {
+      fistFrames = 0;
+    }
+  } else {
+    if (gesture === 'fist') fistFrames++;
+    else fistFrames = 0;
+  }
+
+  // Debounced fist clear (hold for ~15 frames)
+  if (gesture === 'fist' && fistFrames === 15) {
+    clearCanvas();
+  }
+
+  if (gesture !== lastGesture) {
+    if (gesture === 'draw') flashGesture('✦ DRAWING');
+    if (gesture === 'palm') flashGesture('⏸ PAUSED');
+    lastGesture = gesture;
+  }
+
+  gestureState = gesture;
+
+  if (gesture === 'draw') {
+    statusDot.className = 'drawing';
+    statusText.textContent = 'DRAWING';
+
+    if (!isDrawing) {
+      isDrawing = true;
+      currentStroke = { points: [[x, y]], color: currentColor, size: brushSize };
+      strokes.push(currentStroke);
+    } else {
+      if (currentStroke) {
+        currentStroke.points.push([x, y]);
+        // Incremental draw of last segment only
+        const pts = currentStroke.points;
+        if (pts.length >= 2) {
+          const p1 = pts[pts.length - 2];
+          const p2 = pts[pts.length - 1];
+          drawSegment(p1, p2, currentStroke.color, currentStroke.size);
+        }
+      }
+    }
+    drawCursor(x, y, currentColor, 'draw');
+  } else {
+    isDrawing = false;
+    currentStroke = null;
+    statusDot.className = gesture === 'palm' ? 'active' : 'active';
+    statusText.textContent = gesture === 'palm' ? 'PAUSED' : gesture === 'fist' ? 'CLEARING…' : 'READY';
+    drawCursor(x, y, '#888', 'idle');
+  }
+}
+
+function drawSegment(p1, p2, color, size) {
+  const w = drawCanvas.width, h = drawCanvas.height;
+  dCtx.save();
+  dCtx.lineCap = 'round';
+  dCtx.lineJoin = 'round';
+
+  // Glow layers
+  [[size * 3.2, color + '12'], [size * 2.2, color + '28'], [size * 1.6, color + '50']].forEach(([lw, sc]) => {
+    dCtx.beginPath();
+    dCtx.lineWidth = lw;
+    dCtx.strokeStyle = sc;
+    dCtx.moveTo(p1[0]*w, p1[1]*h);
+    dCtx.lineTo(p2[0]*w, p2[1]*h);
+    dCtx.stroke();
+  });
+
+  // Core
+  dCtx.beginPath();
+  dCtx.lineWidth = size;
+  dCtx.strokeStyle = color;
+  dCtx.shadowColor = color;
+  dCtx.shadowBlur = size * 2.5;
+  dCtx.moveTo(p1[0]*w, p1[1]*h);
+  dCtx.lineTo(p2[0]*w, p2[1]*h);
+  dCtx.stroke();
+
+  // White core
+  dCtx.beginPath();
+  dCtx.lineWidth = Math.max(1, size * 0.35);
+  dCtx.strokeStyle = 'rgba(255,255,255,0.8)';
+  dCtx.shadowBlur = 0;
+  dCtx.moveTo(p1[0]*w, p1[1]*h);
+  dCtx.lineTo(p2[0]*w, p2[1]*h);
+  dCtx.stroke();
+
+  dCtx.restore();
+}
+
+function updateGestureHUD(g) {
+  document.getElementById('g-draw').classList.toggle('on', g === 'draw');
+  document.getElementById('g-pause').classList.toggle('on', g === 'palm');
+  document.getElementById('g-fist').classList.toggle('on', g === 'fist');
+}
+
+// ── Start ──
+document.getElementById('startBtn').addEventListener('click', async () => {
+  document.getElementById('splash').style.display = 'none';
+  await startCamera();
+});
+
+async function startCamera() {
+  statusText.textContent = 'REQUESTING CAMERA…';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: 'user' } });
+    video.srcObject = stream;
+    await video.play();
+
+    statusText.textContent = 'LOADING MODEL…';
+
+    const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}` });
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.6,
+    });
+    hands.onResults(onResults);
+
+    const camera = new Camera(video, {
+      onFrame: async () => { await hands.send({ image: video }); },
+      width: 1280, height: 720,
+    });
+    await camera.start();
+
+    statusDot.className = 'active';
+    statusText.textContent = 'READY — SHOW YOUR HAND';
+  } catch (err) {
+    statusText.textContent = 'CAMERA ERROR: ' + err.message;
+    console.error(err);
+  }
+}
+</script>
+</body>
+</html>
